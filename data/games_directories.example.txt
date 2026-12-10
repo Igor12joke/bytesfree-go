@@ -1,0 +1,2 @@
+bp|Bad Piggies|Trial|echo "Launch Bad Piggies"
+cs-16|Counter-Strike 1.6|Trial|echo "Launch CS 1.6"

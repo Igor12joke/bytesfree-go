@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BytesFree — Покупка тарифа</title>
+  <style>
+    :root {
+      --bg: #0b0f1a;
+      --surface: rgba(25, 32, 52, 0.72);
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #f3f6ff;
+      --muted: #9aa7c7;
+      --accent: #6c8cff;
+      --accent-2: #38e2c7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at 20% 20%, #1c284a 0%, #0b0f1a 70%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 900px;
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 24px;
+    }
+    h1 { font-size: 1.4rem; margin-bottom: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+    input {
+      flex: 1 1 200px;
+      padding: 11px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: rgba(8, 12, 22, 0.75);
+      color: var(--text);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .price { font-size: 1.3rem; font-weight: 800; color: var(--accent-2); }
+    .desc { font-size: 0.85rem; color: var(--muted); }
+    button {
+      border: none;
+      border-radius: 14px;
+      padding: 10px 14px;
+      font-weight: 700;
+      color: #fff;
+      background: linear-gradient(135deg, var(--accent), #4c66f5);
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .status { margin-top: 16px; font-size: 0.95rem; color: var(--accent-2); min-height: 22px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Смена тарифа BytesFree</h1>
+    <div class="row">
+      <input id="number" type="text" placeholder="Номер (+380...)" />
+      <input id="password" type="password" placeholder="Пароль" />
+      <button onclick="checkUser()">Проверить профиль</button>
+    </div>
+
+    <div class="grid" id="tariffs"></div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <script>
+    const API_BASE = window.location.origin.startsWith("http") ? window.location.origin : "http://localhost:8080";
+    const TARIFFS = [
+      { plan: "Trial", price: 0, desc: "Стартовый доступ" },
+      { plan: "Basic", price: 150, desc: "Расширенный каталог" },
+      { plan: "Pro", price: 350, desc: "3D-игры и низкий пинг" },
+      { plan: "Premium", price: 700, desc: "Полный доступ и максимум FPS" },
+    ];
+
+    let currentPlan = null;
+    let pendingPurchase = null;
+
+    function setStatus(msg) {
+      document.getElementById("status").textContent = msg;
+    }
+
+    function render() {
+      document.getElementById("tariffs").innerHTML = TARIFFS.map(t => `
+        <div class="card">
+          <div>
+            <h3>${t.plan}</h3>
+            <div class="price">${t.price} YP</div>
+            <div class="desc">${t.desc}</div>
+          </div>
+          <button ${currentPlan === t.plan ? "disabled" : ""} onclick="buy('${t.plan}', ${t.price})">
+            ${currentPlan === t.plan ? "Текущий тариф" : "Купить " + t.plan}
+          </button>
+        </div>
+      `).join("");
+    }
+
+    async function checkUser() {
+      const number = document.getElementById("number").value.trim();
+      const password = document.getElementById("password").value;
+      const res = await fetch(`${API_BASE}/api/usercheck/userrequest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ number, password })
+      });
+      const data = await res.json();
+      if (!res.ok) return setStatus("Ошибка: " + (data.error || res.status));
+      currentPlan = data.plan;
+      render();
+      setStatus(`Привет, ${data.name || data.number}! Текущий тариф: ${data.plan}`);
+    }
+
+    async function applyPlanOnServer(plan) {
+      const number = document.getElementById("number").value.trim();
+      const password = document.getElementById("password").value;
+      const res = await fetch(`${API_BASE}/api/tariff/purchase`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ number, password, plan })
+      });
+      const data = await res.json();
+      if (!res.ok) return setStatus("Ошибка сервера: " + (data.error || res.status));
+      currentPlan = data.plan;
+      render();
+      setStatus(`Тариф обновлён: ${data.old_plan} -> ${data.plan}`);
+    }
+
+    function buy(plan, price) {
+      const number = document.getElementById("number").value.trim();
+      if (!number) return setStatus("Сначала введи номер!");
+      if (price === 0) return applyPlanOnServer(plan);
+
+      pendingPurchase = { plan, price };
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(`rem.money(${price})`, "*");
+        setStatus(`Ожидаем оплату ${price} YP от YuriUI...`);
+      } else {
+        applyPlanOnServer(plan);
+      }
+    }
+
+    window.addEventListener("message", (event) => {
+      if (!pendingPurchase) return;
+      const msg = String(event.data || "").trim();
+      if (msg === "success") {
+        const { plan } = pendingPurchase;
+        pendingPurchase = null;
+        applyPlanOnServer(plan);
+      } else if (msg === "notenough") {
+        pendingPurchase = null;
+        setStatus("Недостаточно YP на балансе!");
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

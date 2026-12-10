@@ -1,0 +1,10 @@
+# Real user credentials & local game paths (never commit secrets!)
+data/*.txt
+!data/*.example.txt
+
+# Binaries & logs
+bytesfree
+streamserver
+*.exe
+*.log
+.env

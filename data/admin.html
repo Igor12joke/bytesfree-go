@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>BytesFree — Admin</title>
+<style>
+  body { font-family: sans-serif; background: #1e1e2e; color: #cdd6f4; margin: 20px; }
+  h1 { color: #f38ba8; }
+  h2 { color: #cba6f7; margin-top: 30px; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  th, td { border: 1px solid #45475a; padding: 6px 10px; text-align: left; }
+  th { background: #313244; }
+  button { background: #585b70; color: #cdd6f4; border: none; padding: 6px 12px; cursor: pointer; margin: 2px; }
+  button:hover { background: #7f849c; }
+  button.danger { background: #f38ba8; color: #11111b; }
+  button.ok { background: #a6e3a1; color: #11111b; }
+  input, select { background: #313244; color: #cdd6f4; border: 1px solid #45475a; padding: 4px 8px; }
+  .ok { color: #a6e3a1; }
+  .bad { color: #f38ba8; }
+  #log { background: #11111b; padding: 10px; font-family: monospace; white-space: pre-wrap; max-height: 300px; overflow: auto; }
+  .row { margin: 8px 0; }
+</style>
+</head>
+<body>
+<h1>BytesFree — Admin Panel</h1>
+
+<div id="status">loading...</div>
+
+<h2>Игры</h2>
+<table>
+  <thead><tr><th>ID</th><th>Название</th><th>Действие</th></tr></thead>
+  <tbody id="games"></tbody>
+</table>
+<div class="row">
+  <button onclick="refreshGames()">Обновить</button>
+  <button onclick="stopGame()">Остановить игру</button>
+  <button class="ok" onclick="setMode('balance')">Balance</button>
+  <button class="ok" onclick="setMode('quality')">Quality</button>
+</div>
+
+<h2>Добавить игру</h2>
+<div class="row">
+  <input id="newId" placeholder="id (например, rust)" />
+  <input id="newName" placeholder="название" />
+  <input id="newCmd" placeholder="команда запуска" style="width:400px" />
+  <button class="ok" onclick="addGame()">Добавить</button>
+</div>
+
+<h2>Баны (:8080)</h2>
+<div class="row">
+  <input id="banNumber" placeholder="номер" />
+  <input id="banSeconds" placeholder="секунды" value="3600" />
+  <input id="banReason" placeholder="причина" />
+  <button class="danger" onclick="banUser()">Забанить</button>
+  <button onclick="unbanUser()">Разбанить</button>
+  <button onclick="loadBans()">Показать баны</button>
+</div>
+<pre id="bans"></pre>
+
+<h2>Версия / Управление</h2>
+<div class="row">
+  <button onclick="loadVersion()">Версия</button>
+  <button class="danger" onclick="restartServer()">Перезапустить</button>
+  <button class="danger" onclick="stopServer()">Остановить</button>
+</div>
+<span id="version"></span>
+
+<h2>Лог</h2>
+<div id="log"></div>
+
+<script>
+const STREAM = "http://100.116.174.119:1488";
+const FREE   = "http://100.116.174.119:8080";
+
+const log = m => {
+  const el = document.getElementById('log');
+  el.textContent += new Date().toLocaleTimeString() + "  " + m + "\n";
+  el.scrollTop = el.scrollHeight;
+};
+
+async function jget(url) {
+  const r = await fetch(url, { cache: "no-store" });
+  const t = await r.text();
+  try { return JSON.parse(t); } catch { return t; }
+}
+async function jpost(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const t = await r.text();
+  try { return JSON.parse(t); } catch { return t; }
+}
+
+async function refresh() {
+  try {
+    const d = await jget(STREAM + "/status");
+    document.getElementById('status').innerHTML =
+      `<span class="${d.streaming ? 'ok' : 'bad'}">streaming: ${d.streaming}</span> · ` +
+      `game: <b>${d.game || "—"}</b> · pid: ${d.pid || "—"}`;
+  } catch (e) {
+    document.getElementById('status').textContent = "error: " + e.message;
+  }
+}
+
+async function refreshGames() {
+  try {
+    const d = await jget(STREAM + "/api/games");
+    const games = d.games || [];
+    const tb = document.getElementById('games');
+    tb.innerHTML = "";
+    for (const g of games) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${g.id}</td><td>${g.name}</td>
+        <td>
+          <button class="ok" onclick="launch('${g.id}')">Запустить</button>
+          <button class="danger" onclick="removeGame('${g.id}')">Удалить</button>
+        </td>`;
+      tb.appendChild(tr);
+    }
+    log("games loaded: " + games.length);
+  } catch (e) { log("games error: " + e.message); }
+}
+
+async function launch(id) {
+  log("launch: " + id);
+  const r = await jpost(STREAM + "/launch", { game_id: id });
+  log("launch result: " + JSON.stringify(r));
+  refresh();
+}
+async function stopGame() {
+  log("stop");
+  await jpost(STREAM + "/stop");
+  refresh();
+}
+async function setMode(m) {
+  log("mode: " + m);
+  await jpost(STREAM + "/mode", { mode: m });
+}
+
+async function addGame() {
+  const id = document.getElementById('newId').value.trim();
+  const name = document.getElementById('newName').value.trim();
+  const command = document.getElementById('newCmd').value.trim();
+  if (!id || !name) return log("add: нужны id и name");
+  const r = await jpost(FREE + "/api/games/add", { id, name, command });
+  log("add result: " + JSON.stringify(r));
+  document.getElementById('newId').value = "";
+  document.getElementById('newName').value = "";
+  document.getElementById('newCmd').value = "";
+  refreshGames();
+}
+
+async function removeGame(id) {
+  if (!confirm("Удалить игру " + id + "?")) return;
+  const r = await jpost(FREE + "/api/games/remove", { id });
+  log("remove result: " + JSON.stringify(r));
+  refreshGames();
+}
+
+async function banUser() {
+  const number = document.getElementById('banNumber').value.trim();
+  const seconds = parseInt(document.getElementById('banSeconds').value) || 3600;
+  const reason = document.getElementById('banReason').value.trim();
+  if (!number) return log("ban: нужен номер");
+  const r = await jpost(FREE + "/api/ban", { number, seconds, reason });
+  log("ban result: " + JSON.stringify(r));
+  loadBans();
+}
+async function unbanUser() {
+  const number = document.getElementById('banNumber').value.trim();
+  if (!number) return log("unban: нужен номер");
+  const r = await jpost(FREE + "/api/unban", { number });
+  log("unban result: " + JSON.stringify(r));
+  loadBans();
+}
+async function loadBans() {
+  try {
+    const d = await jget(FREE + "/api/bans");
+    document.getElementById('bans').textContent = JSON.stringify(d, null, 2);
+    log("bans loaded");
+  } catch (e) { log("bans error: " + e.message); }
+}
+
+async function loadVersion() {
+  try {
+    const d = await jget(FREE + "/version");
+    document.getElementById('version').textContent = JSON.stringify(d);
+    log("version: " + JSON.stringify(d));
+  } catch (e) { log("version error: " + e.message); }
+}
+
+async function restartServer() {
+  log("restart...");
+  await jpost(FREE + "/api/restart");
+  log("restart sent (через pkill+nohup вручную)");
+}
+async function stopServer() {
+  log("shutdown...");
+  await jpost(FREE + "/api/shutdown");
+  log("shutdown sent (через pkill вручную)");
+}
+
+refresh();
+refreshGames();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
